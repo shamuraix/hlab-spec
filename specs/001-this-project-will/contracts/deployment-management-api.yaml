@@ -1,0 +1,399 @@
+openapi: 3.0.3
+info:
+  title: Deployment Management API
+  description: API for managing infrastructure deployments and day-2 operations
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+
+paths:
+  /deployments:
+    get:
+      summary: List deployments
+      description: Retrieve list of infrastructure deployments
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+            enum: [dev, staging, prod]
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [pending, deploying, deployed, failed, updating, destroying]
+        - name: template_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of deployments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deployments:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeploymentSummary'
+                      
+    post:
+      summary: Create deployment
+      description: Deploy infrastructure template with configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentRequest'
+      responses:
+        '201':
+          description: Deployment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '400':
+          description: Invalid deployment request
+          
+  /deployments/{deploymentId}:
+    get:
+      summary: Get deployment details
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deployment details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '404':
+          description: Deployment not found
+          
+    put:
+      summary: Update deployment
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentUpdate'
+      responses:
+        '200':
+          description: Deployment update initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '409':
+          description: Deployment in invalid state for update
+          
+    delete:
+      summary: Destroy deployment
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Destruction initiated
+        '409':
+          description: Deployment cannot be destroyed in current state
+          
+  /deployments/{deploymentId}/rollback:
+    post:
+      summary: Rollback deployment
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target_version:
+                  type: string
+                  description: Target template version for rollback
+      responses:
+        '202':
+          description: Rollback initiated
+        '400':
+          description: Invalid rollback target
+          
+  /deployments/{deploymentId}/workflows:
+    get:
+      summary: List deployment workflows
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of operational workflows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OperationalWorkflow'
+                  
+    post:
+      summary: Create operational workflow
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowRequest'
+      responses:
+        '201':
+          description: Workflow created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalWorkflow'
+
+components:
+  schemas:
+    DeploymentRequest:
+      type: object
+      required: [name, template_id, environment, configuration]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        template_id:
+          type: string
+        template_version:
+          type: string
+          description: Specific version, defaults to latest stable
+        environment:
+          type: string
+          enum: [dev, staging, prod]
+        configuration:
+          type: object
+          additionalProperties: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+            
+    DeploymentUpdate:
+      type: object
+      properties:
+        template_version:
+          type: string
+        configuration:
+          type: object
+          additionalProperties: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+            
+    DeploymentSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        template_id:
+          type: string
+        template_version:
+          type: string
+        environment:
+          type: string
+        state:
+          type: string
+          enum: [pending, deploying, deployed, failed, updating, destroying]
+        health_status:
+          type: string
+          enum: [healthy, degraded, unhealthy, unknown]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          
+    Deployment:
+      allOf:
+        - $ref: '#/components/schemas/DeploymentSummary'
+        - type: object
+          properties:
+            configuration:
+              type: object
+              additionalProperties: true
+            deployed_by:
+              type: string
+            endpoints:
+              type: array
+              items:
+                $ref: '#/components/schemas/ServiceEndpoint'
+            resource_usage:
+              $ref: '#/components/schemas/ResourceUsage'
+            logs:
+              type: array
+              items:
+                $ref: '#/components/schemas/DeploymentLog'
+                
+    ServiceEndpoint:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [http, https, tcp, udp]
+        url:
+          type: string
+        port:
+          type: integer
+        path:
+          type: string
+        description:
+          type: string
+          
+    ResourceUsage:
+      type: object
+      properties:
+        cpu_cores_used:
+          type: number
+        memory_gb_used:
+          type: number
+        storage_gb_used:
+          type: number
+        network_ingress_mbps:
+          type: number
+        network_egress_mbps:
+          type: number
+        
+    DeploymentLog:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        level:
+          type: string
+          enum: [debug, info, warn, error]
+        component:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+          
+    WorkflowRequest:
+      type: object
+      required: [name, type]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [backup, update, scale, health_check, cleanup]
+        schedule:
+          type: string
+          description: Cron expression
+        configuration:
+          type: object
+          additionalProperties: true
+        notifications:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationConfig'
+            
+    OperationalWorkflow:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum: [backup, update, scale, health_check, cleanup]
+        deployment_id:
+          type: string
+        schedule:
+          type: string
+        enabled:
+          type: boolean
+        configuration:
+          type: object
+          additionalProperties: true
+        last_run:
+          type: string
+          format: date-time
+        next_run:
+          type: string
+          format: date-time
+        success_rate:
+          type: number
+          minimum: 0
+          maximum: 1
+        retry_policy:
+          $ref: '#/components/schemas/RetryPolicy'
+          
+    NotificationConfig:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [email, slack, webhook]
+        target:
+          type: string
+        events:
+          type: array
+          items:
+            type: string
+            enum: [success, failure, started, completed]
+            
+    RetryPolicy:
+      type: object
+      properties:
+        max_attempts:
+          type: integer
+          minimum: 1
+          maximum: 10
+        backoff_strategy:
+          type: string
+          enum: [linear, exponential]
+        initial_delay_seconds:
+          type: integer
+          minimum: 1
+        max_delay_seconds:
+          type: integer

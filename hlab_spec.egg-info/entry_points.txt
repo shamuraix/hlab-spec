@@ -1,0 +1,4 @@
+[console_scripts]
+deploy-stack = src.cli.deploy_stack:main
+manage-infrastructure = src.cli.manage_infrastructure:main
+template-generator = src.cli.template_generator:main

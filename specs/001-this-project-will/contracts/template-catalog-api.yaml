@@ -1,0 +1,270 @@
+openapi: 3.0.3
+info:
+  title: Template Catalog API
+  description: API for discovering and managing infrastructure templates
+  version: 1.0.0
+  contact:
+    name: Homelab IaC Platform
+    
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+
+paths:
+  /templates:
+    get:
+      summary: List available templates
+      description: Retrieve a list of infrastructure templates with optional filtering
+      parameters:
+        - name: category
+          in: query
+          description: Filter by template category
+          schema:
+            type: string
+            enum: [monitoring, storage, networking, security, ci-cd]
+        - name: platform
+          in: query
+          description: Filter by supported platform
+          schema:
+            type: string
+            enum: [proxmox, k3s, vm, bare-metal]
+        - name: search
+          in: query
+          description: Search in template name and description
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Maximum number of results
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: List of templates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TemplateSummary'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                    
+  /templates/{templateId}:
+    get:
+      summary: Get template details
+      description: Retrieve detailed information about a specific template
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          description: Template identifier
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Template details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '404':
+          description: Template not found
+          
+    post:
+      summary: Validate template configuration
+      description: Validate parameter configuration for a template
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                configuration:
+                  type: object
+                  additionalProperties: true
+      responses:
+        '200':
+          description: Configuration is valid
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid:
+                    type: boolean
+                    example: true
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          description: Configuration validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+components:
+  schemas:
+    TemplateSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "monitoring-stack-v1.2.0"
+        name:
+          type: string
+          example: "Prometheus Monitoring Stack"
+        version:
+          type: string
+          example: "1.2.0"
+        description:
+          type: string
+          example: "Complete monitoring solution with Prometheus, Grafana, and Alertmanager"
+        category:
+          type: string
+          enum: [monitoring, storage, networking, security, ci-cd]
+        platform_support:
+          type: array
+          items:
+            type: string
+            enum: [proxmox, k3s, vm, bare-metal]
+        resources:
+          $ref: '#/components/schemas/ResourceRequirements'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          
+    Template:
+      allOf:
+        - $ref: '#/components/schemas/TemplateSummary'
+        - type: object
+          properties:
+            parameters:
+              type: array
+              items:
+                $ref: '#/components/schemas/Parameter'
+            dependencies:
+              type: array
+              items:
+                type: string
+            outputs:
+              type: array
+              items:
+                $ref: '#/components/schemas/OutputDefinition'
+            metadata:
+              type: object
+              properties:
+                author:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                documentation:
+                  type: string
+                  format: uri
+                    
+    Parameter:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [string, integer, boolean, array, object]
+        description:
+          type: string
+        required:
+          type: boolean
+          default: false
+        default_value:
+          oneOf:
+            - type: string
+            - type: integer
+            - type: boolean
+            - type: array
+            - type: object
+        constraints:
+          type: object
+          additionalProperties: true
+        sensitive:
+          type: boolean
+          default: false
+        category:
+          type: string
+        examples:
+          type: array
+          items:
+            type: string
+            
+    OutputDefinition:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+        sensitive:
+          type: boolean
+          default: false
+          
+    ResourceRequirements:
+      type: object
+      properties:
+        cpu_cores:
+          type: number
+        memory_gb:
+          type: number
+        storage_gb:
+          type: number
+        network_ports:
+          type: array
+          items:
+            type: integer
+            
+    ValidationError:
+      type: object
+      properties:
+        valid:
+          type: boolean
+          example: false
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              parameter:
+                type: string
+              message:
+                type: string
+              constraint:
+                type: string
